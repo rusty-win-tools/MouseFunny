@@ -41,6 +41,16 @@ The app runs offline. It uses pointer positions from the canvas, or desktop posi
 
 `%LOCALAPPDATA%\Rusty\MouseFunny` contains a session lock, app appearance preferences and, when you save looks, `looks.json`. Looks store names and style controls only. Sessions and pointer paths are never saved. If a looks file cannot be read, the app protects it from overwriting; back it up and repair or move it, then retry in Look book. Close the app before removing its data folder.
 
+## Worksets and offline guide
+
+Open **Worksets** from the sidebar or press **Ctrl+Alt+J**. Search page names,
+saved worksets and the built-in guide. Press Enter to open the first matching page.
+Choose **Build**, add pages in the order you use them, rearrange the steps and
+save a named workset. Reopen it under **Saved** and choose a step to go there.
+Press **Ctrl+Alt+J** again to pick up at the next step. A step changes the view;
+it never automatically runs a command. Up to 24 worksets are stored locally in
+`worksets.txt` alongside appearance settings.
+
 ## Build
 
 Use current stable Rust (MSVC, edition 2024), Visual Studio C++ Build Tools and the Windows SDK with `rc.exe` available. Install the corresponding Rust target and MSVC tools for the chosen architecture. In PowerShell:
