@@ -173,10 +173,12 @@ impl MouseFunny {
                 ));
             }
             for (row, chunk) in library.0.chunks(count).enumerate() {
-                ui.columns(count, |cols| {
+                let frame =
+                    |i: usize| look_frame(t, chunk.get(i).map(|item| item.look), self.brush);
+                pulse_ui::framed_row(ui, count, frame, |cols| {
                     for (i, item) in chunk.iter().enumerate() {
                         let (selected, remove) =
-                            card(&mut cols[i], t, &item.name, item.look, self.brush, true);
+                            card(cols[i], t, &item.name, item.look, self.brush, true);
                         if selected {
                             load = Some(item.look);
                         }
@@ -195,7 +197,8 @@ impl MouseFunny {
         }
         ui.label(pulse_ui::section("Studio collection"));
         for chunk in GALLERY.chunks(count) {
-            ui.columns(count, |cols| {
+            let frame = |i: usize| look_frame(t, chunk.get(i).map(|&(_, look)| look), self.brush);
+            pulse_ui::framed_row(ui, count, frame, |cols| {
                 for (col, &(name, look)) in cols.iter_mut().zip(chunk) {
                     if card(col, t, name, look, self.brush, false).0 {
                         load = Some(look);
@@ -304,8 +307,8 @@ impl MouseFunny {
         if let Some(issue) = &self.problem {
             ui.colored_label(t.warning, issue);
         }
-        ui.columns(2, |cols| {
-            pulse_ui::panel(&mut cols[0], t, |ui| {
+        pulse_ui::card_row(ui, t, 2, |cols| {
+            cols[0].scope(|ui| {
                 ui.label(pulse_ui::section(brush.look.effect.name()));
                 studio::preview(ui, 150., brush);
                 let motion = if brush.reduced { "Reduced motion" } else { "Full motion" };
@@ -316,7 +319,7 @@ impl MouseFunny {
                 )));
                 ui.label(pulse_ui::small(t, "Preview background only. On the desktop, the trail is transparent and clicks pass through."));
             });
-            pulse_ui::panel(&mut cols[1], t, |ui| {
+            cols[1].scope(|ui| {
                 ui.label(pulse_ui::section(if running { "Active session" } else { "One timed session" }));
                 ui.label("Shows a temporary effect around your pointer across desktop apps and displays.");
                 ui.label(RichText::new(format!("Stop anywhere   {SHORTCUT}")).font(pulse_ui::bold(15.)).color(t.accent));
@@ -350,6 +353,17 @@ impl MouseFunny {
     }
 }
 
+fn look_frame(t: Palette, look: Option<Look>, current: Brush) -> Frame {
+    let color = if look == Some(current.look) {
+        t.accent
+    } else {
+        t.line
+    };
+    pulse_ui::card(t)
+        .inner_margin(11)
+        .stroke(Stroke::new(1_f32, color))
+}
+
 fn card(
     ui: &mut Ui,
     t: Palette,
@@ -359,26 +373,22 @@ fn card(
     saved: bool,
 ) -> (bool, bool) {
     let selected = look == current.look;
-    pulse_ui::card(t)
-        .inner_margin(11)
-        .stroke(Stroke::new(1_f32, if selected { t.accent } else { t.line }))
-        .show(ui, |ui| {
-            ui.set_min_width(ui.available_width());
-            ui.spacing_mut().item_spacing.y = 5.;
-            studio::preview(ui, 85., Brush { look, ..current });
-            ui.add(Label::new(RichText::new(title).font(pulse_ui::bold(16.))).truncate())
-                .on_hover_text(title);
-            ui.label(pulse_ui::small(t, look.effect.name()));
-            ui.horizontal(|ui| {
-                let load = ui
-                    .button(if selected { "In studio" } else { "Try look" })
-                    .clicked();
-                let remove = saved && ui.button("Remove").clicked();
-                (load, remove)
-            })
-            .inner
+    ui.scope(|ui| {
+        ui.spacing_mut().item_spacing.y = 5.;
+        studio::preview(ui, 85., Brush { look, ..current });
+        ui.add(Label::new(RichText::new(title).font(pulse_ui::bold(16.))).truncate())
+            .on_hover_text(title);
+        ui.label(pulse_ui::small(t, look.effect.name()));
+        ui.horizontal(|ui| {
+            let load = ui
+                .button(if selected { "In studio" } else { "Try look" })
+                .clicked();
+            let remove = saved && ui.button("Remove").clicked();
+            (load, remove)
         })
         .inner
+    })
+    .inner
 }
 
 impl eframe::App for MouseFunny {
