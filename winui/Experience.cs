@@ -17,26 +17,27 @@ public sealed partial class MainWindow
     private readonly ComboBox effect = new() { Header = "Trail style", HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly ComboBox theme = new() { Header = "Canvas background", HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly ColorPicker picker = new() { IsAlphaEnabled = false };
-    private readonly Button customColor = new() { HorizontalAlignment = HorizontalAlignment.Stretch };
+    private readonly TextBlock colorCode = RustyUi.Cell("");
     private readonly Dictionary<uint, Button> palette = [];
     private readonly Slider intensity = new(), size = new(), fade = new();
     private readonly CheckBox reduced = new() { Content = "Reduced motion" };
     private readonly Button demo = new() { Content = "Play demo" };
     private readonly TextBlock instructions = Caption("Loading styles…");
-    private readonly TextBlock fadeValue = Caption(""), stageTitle = Label("");
+    private readonly TextBlock fadeValue = RustyUi.Cell("", true), stageTitle = Label("");
     private readonly Ellipse marker = new() { Width = 16, Height = 16, StrokeThickness = 2,
         Visibility = Visibility.Collapsed, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top };
     private readonly SolidColorBrush studioInk = new();
     private readonly TextBox lookName = new() { PlaceholderText = "Name your look", MaxLength = 24 };
     private readonly Button saveLook = new() { Content = "Save current look", IsEnabled = false, Style = StyleFor("AccentButtonStyle") };
-    private readonly TextBlock saveHelp = new() { TextWrapping = TextWrapping.Wrap };
+    private readonly TextBlock saveHelp = Caption(""), lookCount = RustyUi.Cell("", true, true);
+    private readonly Border lookSummary = new();
     private readonly StackPanel gallery = new() { Spacing = 12 }, library = new() { Spacing = 12 };
-    private readonly ComboBox duration = new() { Header = "Session length" };
+    private readonly ComboBox duration = new() { Header = "Session length", HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly Button start = new() { Content = "Start overlay…", IsEnabled = false, Style = StyleFor("AccentButtonStyle") };
     private readonly Button end = new() { Content = "Stop now", Visibility = Visibility.Collapsed };
     private readonly TextBlock status = Label("Desktop off"), clock = Label("");
     private readonly StackPanel preview = new() { Spacing = 12 };
-    private readonly StackPanel stopBar = new() { Orientation = Orientation.Horizontal, Spacing = 10, Visibility = Visibility.Collapsed };
+    private readonly Panel stopBar = RustyUi.Toolbar();
     private readonly ProgressBar remaining = new() { Maximum = 1, Visibility = Visibility.Collapsed };
     private readonly ProgressBar sessionProgress = new() { Maximum = 1 };
     private readonly DispatcherTimer frames = new() { Interval = TimeSpan.FromMilliseconds(24) };
@@ -47,7 +48,7 @@ public sealed partial class MainWindow
     private Task? initializing;
     private Point? tip;
     private bool loadingLook, playing, drawing, reset, dirty, running, checking, sessionReduced, saving, starting, canSave;
-    private int currentPage;
+    private int currentPage, lookLimit;
     private bool Reduced => reduced.IsChecked == true;
 
     private void BuildPages()
@@ -60,6 +61,7 @@ public sealed partial class MainWindow
             return await DiscardLookAsync(true);
         };
         reduced.IsChecked = !new Windows.UI.ViewManagement.UISettings().AnimationsEnabled;
+        stopBar.Visibility = Visibility.Collapsed;
         stopBar.Children.Add(new StackPanel { Spacing = 4, Children = { clock, sessionProgress } });
         stopBar.Children.Add(ActionButton("Stop overlay", StopAsync, true));
         ToolTipService.SetToolTip(clock, "Stop anywhere: Ctrl+Alt+Shift+F9. Press Esc here.");
@@ -113,6 +115,7 @@ public sealed partial class MainWindow
     private async Task InitializeStylesAsync()
     {
         var data = await CallAsync(new { op = "collection", reduced = Reduced });
+        lookLimit = data.GetProperty("limit").GetInt32();
         foreach (var style in data.GetProperty("effects").EnumerateArray())
         {
             effect.Items.Add(style.GetProperty("name").GetString() ?? "");
@@ -131,9 +134,6 @@ public sealed partial class MainWindow
 
     private FrameworkElement Studio()
     {
-        var grid = new Grid { ColumnSpacing = 14 };
-        grid.ColumnDefinitions.Add(new());
-        grid.ColumnDefinitions.Add(new() { Width = new(302) });
         var stage = new Grid { RowSpacing = 10 };
         stage.RowDefinitions.Add(new() { Height = GridLength.Auto });
         stage.RowDefinitions.Add(new());
@@ -151,7 +151,7 @@ public sealed partial class MainWindow
             Apply(initial);
         });
         demo.Click += (_, _) => ToggleDemo();
-        stage.Children.Add(Row(demo, restore, save));
+        stage.Children.Add(RustyUi.Toolbar(demo, restore, save));
         var canvas = surface.Canvas;
         AutomationProperties.SetName(canvas, "Trail canvas. Move the pointer here, or use Ctrl+D to run a demo.");
         canvas.PointerMoved += (_, e) => { tip = e.GetCurrentPoint(canvas).Position; RequestFrame(); };
@@ -167,20 +167,27 @@ public sealed partial class MainWindow
         instructions.TextWrapping = TextWrapping.Wrap;
         Grid.SetRow(instructions, 2);
         stage.Children.Add(instructions);
-        grid.Children.Add(stage);
-
-        var swatches = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4 };
+        var swatches = new List<FrameworkElement>();
         foreach (uint rgb in new uint[] { 0xFF73C1, 0xFF816E, 0xFFC65C, 0x69E1CB, 0x5EC5FF, 0xA495FF, 0xF4F5FF })
         {
-            var button = new Button { Width = 32, Height = 32, Padding = new(4),
+            var button = new Button { HorizontalAlignment = HorizontalAlignment.Stretch, Height = 34, Padding = new(4),
                 Content = new Ellipse { Width = 20, Height = 20, Fill = new SolidColorBrush(TrailSurface.Rgb(rgb)) } };
             button.Click += (_, _) => picker.Color = TrailSurface.Rgb(rgb);
             AutomationProperties.SetName(button, $"Select color #{rgb:X6}");
             ToolTipService.SetToolTip(button, $"#{rgb:X6}");
             palette.Add(rgb, button);
-            swatches.Children.Add(button);
+            swatches.Add(button);
         }
-        customColor.Flyout = new Flyout { Content = picker };
+        var customColor = new Button
+        {
+            HorizontalAlignment = HorizontalAlignment.Stretch, Height = 34, Padding = new(4),
+            Content = new FontIcon { Glyph = "\uE790", FontSize = 16 },
+            Flyout = new Flyout { Content = new ScrollViewer { Content = picker, MaxHeight = 420 } }
+        };
+        AutomationProperties.SetName(customColor, "Mix a custom trail color");
+        ToolTipService.SetToolTip(customColor, "Mix a custom trail color");
+        swatches.Add(customColor);
+        colorCode.IsTextSelectionEnabled = true;
         picker.ColorChanged += (_, _) => Changed();
         effect.SelectionChanged += (_, _) => Changed();
         theme.SelectionChanged += (_, _) => Changed();
@@ -190,16 +197,27 @@ public sealed partial class MainWindow
             Changed();
             if (Reduced && running) await GuardAsync(StopAsync);
         };
-        var panel = new StackPanel
+        var brush = new StackPanel
         {
-            Spacing = 10, Children = { Heading("Mix a trail"), effect, swatches, customColor,
-                Dial(intensity, "Intensity", 15, 100), Dial(size, "Size", 50, 160),
-                Dial(fade, "Fade", 200, 1400, 10), theme, reduced }
+            Spacing = 10, Children = { effect, Row(Caption("Trail color"), new Grid(), colorCode),
+                RustyUi.Tiles(swatches, 40, 4), theme }
         };
-        var scroll = new ScrollViewer { Content = Card(panel) };
-        Grid.SetColumn(scroll, 1);
-        grid.Children.Add(scroll);
-        return grid;
+        var motion = new StackPanel
+        {
+            Spacing = 6, Children = { Heading("Motion"), Dial(intensity, "Intensity", 15, 100),
+                Dial(size, "Size", 50, 160), Dial(fade, "Fade", 200, 1400, 10), reduced }
+        };
+        const double split = 746;
+        var tools = new ScrollViewer { Content = RustyUi.Pair(Card(brush), Card(motion), 560) };
+        var page = new ScrollViewer { Content = RustyUi.Pair(stage, tools, split, 1.8) };
+        page.SizeChanged += (_, e) =>
+        {
+            bool compact = e.NewSize.Width < split;
+            stage.Height = Math.Max(345, e.NewSize.Height * (compact ? .74 : 1));
+            tools.MaxHeight = compact ? double.PositiveInfinity : stage.Height;
+            tools.VerticalScrollMode = compact ? ScrollMode.Disabled : ScrollMode.Auto;
+        };
+        return page;
     }
 
     private FrameworkElement Dial(Slider slider, string name, int min, int max, int step = 1)
@@ -208,13 +226,15 @@ public sealed partial class MainWindow
         slider.Maximum = max;
         slider.StepFrequency = step;
         AutomationProperties.SetName(slider, name);
-        var readout = slider == fade ? fadeValue : Caption("");
+        var readout = slider == fade ? fadeValue : RustyUi.Cell("", true);
+        void Read() => readout.Text = $"{slider.Value:0}{(slider == fade ? " ms" : "%")}";
+        Read();
         slider.ValueChanged += (_, _) =>
         {
-            readout.Text = $"{slider.Value:0}{(slider == fade ? " ms" : "%")}";
+            Read();
             Changed();
         };
-        return new StackPanel { Children = { Row(new TextBlock { Text = name }, new Border(), readout), slider } };
+        return new StackPanel { Children = { Row(Caption(name), new Grid(), readout), slider } };
     }
 
     private JsonElement Look()
@@ -269,7 +289,7 @@ public sealed partial class MainWindow
     {
         if (loadingLook || effect.SelectedIndex < 0 || theme.SelectedIndex < 0) return;
         var c = picker.Color;
-        customColor.Content = $"Mix color   ·   #{c.R:X2}{c.G:X2}{c.B:X2}";
+        colorCode.Text = $"#{c.R:X2}{c.G:X2}{c.B:X2}";
         uint selected = (uint)(c.R << 16 | c.G << 8 | c.B);
         foreach (var (rgb, button) in palette)
         {
@@ -328,6 +348,7 @@ public sealed partial class MainWindow
     private FrameworkElement Book()
     {
         AutomationProperties.SetName(lookName, "New look name");
+        saveHelp.TextWrapping = TextWrapping.Wrap;
         saveLook.Click += async (_, _) => await GuardAsync(SaveCurrentAsync);
         lookName.TextChanged += (_, _) => RefreshSave();
         lookName.KeyDown += async (_, e) =>
@@ -336,11 +357,28 @@ public sealed partial class MainWindow
             e.Handled = true;
             await GuardAsync(SaveCurrentAsync);
         };
-        var form = Card(new StackPanel { Spacing = 8, Children = {
-            Row(new FontIcon { Glyph = "\uE74E" }, lookName, saveLook), saveHelp } });
+        var form = new StackPanel { Spacing = 8, Children = {
+            Heading("Save a look"), Row(new FontIcon { Glyph = "\uE74E" }, lookName, saveLook), saveHelp } };
         return new ScrollViewer { Content = new StackPanel { Spacing = 12, Children = {
-            form, Row(Heading("My looks"), new Border(), ActionButton("Reload", RefreshBookAsync)),
+            Card(RustyUi.Pair(form, lookSummary, 714, 1.25)),
+            Row(Heading("My looks"), lookCount, ActionButton("Reload", RefreshBookAsync)),
             library, Heading("Studio collection"), gallery } } };
+    }
+
+    private static FrameworkElement LookFacts(JsonElement look, bool reducedMotion)
+    {
+        var rgb = look.GetProperty("color");
+        var color = Color.FromArgb(255, rgb[0].GetByte(), rgb[1].GetByte(), rgb[2].GetByte());
+        var ink = RustyUi.Cell($"#{color.R:X2}{color.G:X2}{color.B:X2}");
+        var dot = new Ellipse { Width = 10, Height = 10, Fill = new SolidColorBrush(color), VerticalAlignment = VerticalAlignment.Center };
+        var colorField = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5, Children = { dot, ink } };
+        var lifetime = reducedMotion ? 180 : look.GetProperty("tail_ms").GetInt32();
+        Grid Line(FrameworkElement first, string strength, string scale, string fadeTime, bool header) =>
+            RustyUi.Cells((first, 1.5), (RustyUi.Cell(strength, true, header), 1.05),
+                (RustyUi.Cell(scale, true, header), .78), (RustyUi.Cell(fadeTime, true, header), 1));
+        var labels = Line(Caption("Color"), "Intensity", "Size", "Fade", true);
+        var values = Line(colorField, $"{look.GetProperty("intensity")}%", $"{look.GetProperty("size")}%", $"{lifetime} ms", false);
+        return new StackPanel { Spacing = 4, Children = { labels, values } };
     }
 
     private void RefreshSave() => saveLook.IsEnabled = canSave && !saving && !string.IsNullOrWhiteSpace(lookName.Text);
@@ -368,6 +406,9 @@ public sealed partial class MainWindow
         if (saving) return;
         canSave = false;
         RefreshSave();
+        lookCount.Text = "";
+        lookSummary.Child = RustyUi.Inset(new StackPanel { Spacing = 6, Children = {
+            Label($"{effect.SelectedItem}  ·  {theme.SelectedItem}"), LookFacts(Look(), false) } });
         saveHelp.Text = "Checking the look book…";
         var data = await CallAsync(new { op = "collection", reduced = Reduced });
         ShowLooks(gallery, data.GetProperty("gallery"), false);
@@ -377,7 +418,9 @@ public sealed partial class MainWindow
         catch (PreviewException)
         {
             library.Children.Clear();
-            saveHelp.Text = "Couldn’t read saved looks. Back up and repair or move looks.json, then reload. No changes were made.";
+            saveHelp.Text = "Saving is disabled to protect your existing looks.";
+            library.Children.Add(RustyUi.Empty("\uE7BA", "Couldn’t read saved looks",
+                "Back up and repair or move looks.json, then reload. No changes were made."));
             library.Children.Add(ActionButton("Open looks folder", async () =>
             {
                 var data = await CallAsync(new { op = "folder" });
@@ -393,24 +436,25 @@ public sealed partial class MainWindow
         target.Children.Clear();
         if (saved)
         {
-            canSave = entries.GetArrayLength() < 12;
+            canSave = entries.GetArrayLength() < lookLimit;
             saveHelp.Text = canSave ? "Only colors and style controls are saved. Motion and desktop sessions stay separate."
-                : "All 12 looks are used. Remove one before saving another.";
+                : $"All {lookLimit} looks are used. Remove one before saving another.";
             RefreshSave();
-            target.Children.Add(Caption(entries.GetArrayLength() == 0 ?
-                "No saved looks yet. Tune a trail and use Ctrl+S to keep it." : $"{entries.GetArrayLength()} / 12 looks"));
+            lookCount.Text = $"{entries.GetArrayLength()} / {lookLimit}";
+            if (entries.GetArrayLength() == 0)
+                target.Children.Add(RustyUi.Empty("\uE8B9", "No saved looks yet",
+                    "Try a look below or mix your own trail. Press Ctrl+S in Motion studio to name it."));
         }
         var current = Look();
         if (entries.GetArrayLength() == 0) return;
-        var tiles = new Grid { ColumnSpacing = 12, RowSpacing = 12 };
-        target.Children.Add(tiles);
+        var tiles = new List<FrameworkElement>();
         foreach (var entry in entries.EnumerateArray())
         {
             string name = entry.GetProperty("name").GetString() ?? "";
             var look = entry.GetProperty("look");
-            var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
             bool selected = JsonElement.DeepEquals(current, look);
-            var apply = new Button { Content = selected ? "In studio" : "Try in studio" };
+            var apply = new Button { Content = selected ? "Open studio" : "Try in studio" };
+            AutomationProperties.SetName(apply, $"{apply.Content}: {name}");
             apply.Click += async (_, _) => await GuardAsync(async () =>
             {
                 if (selected) { GoTo(0); return; }
@@ -418,42 +462,36 @@ public sealed partial class MainWindow
                 Apply(look);
                 GoTo(0);
             });
-            actions.Children.Add(apply);
-            if (saved) actions.Children.Add(ActionButton("Remove…", async () =>
+            var actions = RustyUi.Toolbar(apply);
+            if (saved)
             {
-                if (saving || !await ConfirmAsync("Remove look?", $"Remove “{name}” from your collection? This can’t be undone.", "Remove")) return;
-                saving = true;
-                RefreshSave();
-                try
+                var remove = ActionButton("Remove…", async () =>
                 {
-                    ShowLooks(library, await CallAsync(new { op = "delete", name, look, reduced = Reduced, confirmed = true }), true);
-                }
-                finally { saving = false; RefreshSave(); }
-            }));
-            var tile = Card(new StackPanel { Spacing = 8, Children = {
-                TrailSurface.Proof(look, entry.GetProperty("proof")), Label(name),
-                Caption($"{entry.GetProperty("effect")}  ·  {look.GetProperty("theme")}"), actions } });
-            if (selected) tile.BorderThickness = new(2);
-            ToolTipService.SetToolTip(tile, name);
-            tiles.Children.Add(tile);
-        }
-        void Reflow(double width)
-        {
-            int columns = width >= 840 ? 3 : width >= 550 ? 2 : 1;
-            if (columns == tiles.ColumnDefinitions.Count) return;
-            tiles.ColumnDefinitions.Clear();
-            tiles.RowDefinitions.Clear();
-            for (int i = 0; i < columns; i++) tiles.ColumnDefinitions.Add(new());
-            for (int i = 0; i < tiles.Children.Count; i++)
-            {
-                if (i % columns == 0) tiles.RowDefinitions.Add(new() { Height = GridLength.Auto });
-                var tile = (FrameworkElement)tiles.Children[i];
-                Grid.SetColumn(tile, i % columns);
-                Grid.SetRow(tile, i / columns);
+                    if (saving || !await ConfirmAsync("Remove look?", $"Remove “{name}” from your collection? This can’t be undone.", "Remove")) return;
+                    saving = true;
+                    RefreshSave();
+                    try
+                    {
+                        ShowLooks(library, await CallAsync(new { op = "delete", name, look, reduced = Reduced, confirmed = true }), true);
+                    }
+                    finally { saving = false; RefreshSave(); }
+                });
+                AutomationProperties.SetName(remove, $"Remove {name}");
+                actions.Children.Add(remove);
             }
+            var title = Label(name);
+            title.TextWrapping = TextWrapping.Wrap;
+            var proof = TrailSurface.Proof(look, entry.GetProperty("proof"));
+            AutomationProperties.SetName(proof, $"{name}: {entry.GetProperty("effect")} trail on {look.GetProperty("theme")}");
+            var tile = Card(new StackPanel { Spacing = 8, Children = {
+                proof, selected ? Row(new Grid(), title, RustyUi.Badge("Current")) : title,
+                Caption($"{entry.GetProperty("effect")}  ·  {look.GetProperty("theme")}"), actions } });
+            var summary = $"{look.GetProperty("intensity")}% intensity, {look.GetProperty("size")}% size, {look.GetProperty("tail_ms")} ms fade";
+            ToolTipService.SetToolTip(proof, summary);
+            AutomationProperties.SetHelpText(apply, summary);
+            tiles.Add(tile);
         }
-        Reflow(target.ActualWidth);
-        tiles.SizeChanged += (_, e) => Reflow(e.NewSize.Width);
+        target.Children.Add(RustyUi.Tiles(tiles, 270, 4));
     }
 
     private FrameworkElement Desktop()
@@ -464,19 +502,18 @@ public sealed partial class MainWindow
         {
             if (duration.SelectedIndex >= 0) start.Content = $"Start overlay for {seconds[duration.SelectedIndex]} s…";
         };
-        var description = new TextBlock
-        {
-            Text = "This transparent, click-through layer uses pointer positions only during your timed session. " +
-                   "It doesn’t record clicks, capture the screen or change the cursor.",
-            TextWrapping = TextWrapping.Wrap
-        };
+        var description = Caption("The click-through layer uses pointer positions only during a timed session. " +
+            "It doesn’t record clicks, capture the screen or change the cursor.");
+        description.TextWrapping = status.TextWrapping = TextWrapping.Wrap;
+        var note = Caption("Press Esc in this app, use Stop overlay or close the app. The timer keeps running when minimized.");
+        note.TextWrapping = TextWrapping.Wrap;
+        var stopHelp = RustyUi.Inset(new StackPanel { Spacing = 6, Children = {
+            RustyUi.Toolbar(Label("Stop anywhere"), RustyUi.Badge("Ctrl+Alt+Shift+F9")), note } });
         var controls = Card(new StackPanel { Spacing = 12, Children = {
-            Row(Heading("One timed session"), new Border(), ActionButton("Edit in studio", () => { GoTo(0); return Task.CompletedTask; })),
-            description, status, remaining, duration, start, end,
-            Label("Stop anywhere: Ctrl+Alt+Shift+F9"),
-            new TextBlock { Text = "Press Esc here, use Stop overlay, or close this app. The timer continues while minimized.",
-                TextWrapping = TextWrapping.Wrap } } });
-        return new ScrollViewer { Content = new StackPanel { Spacing = 14, Children = { Card(preview), controls } } };
+            status, remaining, description, duration, start, end, stopHelp } });
+        var edit = ActionButton("Edit in studio", () => { GoTo(0); return Task.CompletedTask; });
+        var review = Card(new StackPanel { Spacing = 12, Children = { preview, edit } });
+        return new ScrollViewer { Content = RustyUi.Pair(review, controls, 730, 1.1) };
     }
 
     private async Task ReviewAsync()
@@ -486,14 +523,14 @@ public sealed partial class MainWindow
         var data = await CallAsync(new { op = "frame", look, width = 260, height = 100,
             demo = false, reduced = motion, reset = true });
         var id = look.GetProperty("effect").GetString() ?? "";
-        var color = look.GetProperty("color");
-        string hex = $"#{color[0].GetByte():X2}{color[1].GetByte():X2}{color[2].GetByte():X2}";
-        int lifetime = motion ? 180 : look.GetProperty("tail_ms").GetInt32();
+        var note = Caption("The background is for preview only. A running session keeps its starting look.");
+        note.TextWrapping = TextWrapping.Wrap;
         preview.Children.Clear();
-        preview.Children.Add(Heading($"{effect.Items[effects.IndexOf(id)]}  ·  {(motion ? "Reduced motion" : "Full motion")}"));
+        preview.Children.Add(RustyUi.Toolbar(Heading($"{effect.Items[effects.IndexOf(id)]}"),
+            RustyUi.Badge(motion ? "Reduced motion" : "Full motion")));
         preview.Children.Add(TrailSurface.Proof(look, data.GetProperty("marks")));
-        preview.Children.Add(Caption($"{hex}   ·   {look.GetProperty("intensity")}% intensity   ·   {look.GetProperty("size")}% size   ·   {lifetime} ms fade"));
-        preview.Children.Add(Caption("The background is only for preview. The session keeps its starting look."));
+        preview.Children.Add(LookFacts(look, motion));
+        preview.Children.Add(note);
         start.IsEnabled = currentPage == 2 && !running && !starting;
     }
 
