@@ -1,5 +1,10 @@
 <p align="center"><img src="docs/images/banner.svg" width="100%" alt="Rusty Mouse Funny: Play with colorful pointer trails and effects"></p>
 <h1 align="center"><img src="docs/images/icon.svg" width="40" height="40" align="middle" alt=""> Rusty Mouse Funny</h1>
+<p align="center">
+  <a href="https://github.com/rusty-win-tools/MouseFunny/actions/workflows/windows.yml"><img src="https://github.com/rusty-win-tools/MouseFunny/actions/workflows/windows.yml/badge.svg?branch=main" alt="Windows CI and release"></a>
+  <a href="https://github.com/rusty-win-tools/MouseFunny/actions/workflows/security.yml"><img src="https://github.com/rusty-win-tools/MouseFunny/actions/workflows/security.yml/badge.svg?branch=main" alt="Repository security"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license"></a>
+</p>
 <p align="center"><a href="#windows-downloads">Install</a> &middot; <a href="#try-a-trail">Try a trail</a> &middot; <a href="#privacy-and-storage">Privacy</a> &middot; <a href="#build">Build</a> &middot; <a href="https://github.com/rusty-win-tools/MouseFunny/blob/main/docs/images/icon.ico?raw=true">Windows icon</a></p>
 
 Mix a trail for your pointer in an offline motion studio. Everything starts inside the app. Desktop effects are **off by default** and run for one timed session only.
@@ -14,12 +19,12 @@ Choose the download that matches **Settings > System > About > System type**. No
 | Windows on Arm (ARM64) | [Install ARM64](https://github.com/rusty-win-tools/MouseFunny/releases/latest/download/MouseFunny-windows-arm64.msi) | [ARM64 ZIP](https://github.com/rusty-win-tools/MouseFunny/releases/latest/download/MouseFunny-windows-arm64.zip) |
 
 - **Installer:** Close the app before updating. Run the MSI, then open **Rusty Mouse Funny** from Start. It installs for your account only. Uninstall in **Settings > Apps** without removing your data or portable copies.
-- **Portable:** Extract the ZIP to a folder and run `MouseFunny.exe`. No setup is required.
+- **Portable:** Extract the **entire ZIP** into a new folder and run `MouseFunny.exe`. Keep `rusty-mousefunny-engine.exe`, the runtime, resources and subfolders together.
 
-The [latest release](https://github.com/rusty-win-tools/MouseFunny/releases/latest) includes standalone executables and checksums.
-To verify an MSI, ZIP or EXE, open PowerShell in your download folder and run
-`Get-FileHash .\MouseFunny-windows-x64.msi -Algorithm SHA256`, replacing the filename with yours.
-Compare the hash with the entry for that filename in `SHA256SUMS.txt` from the same release.
+Both formats contain the WinUI 3 app, its local Rust engine, .NET and the Windows App SDK.
+`MouseFunny.exe` alone is not a portable copy. To check the download in PowerShell, run
+`Get-FileHash .\MouseFunny-windows-x64.msi -Algorithm SHA256`, replacing the filename with your MSI or ZIP.
+Compare the hash with the entry in [SHA256SUMS.txt](https://github.com/rusty-win-tools/MouseFunny/releases/latest/download/SHA256SUMS.txt) from the same release.
 
 Use Windows 10 or 11 with an OpenGL-capable graphics driver.
 
@@ -41,7 +46,7 @@ Open **Desktop · Ctrl+3**, review the effect and select 15, 30, 60 or 120 secon
 
 The app runs offline. It uses pointer positions from the canvas, or desktop positions only while an overlay is explicitly running. A short, bounded trail exists in memory for rendering. It never hooks input, records clicks, moves the pointer, replaces the system cursor, captures the screen or changes Windows settings.
 
-`%LOCALAPPDATA%\Rusty\MouseFunny` contains a session lock, app appearance preferences and, when you save looks, `looks.json`. Looks store names and style controls only. Sessions and pointer paths are never saved. If a looks file cannot be read, the app protects it from overwriting; back it up and repair or move it, then retry in Look book. Close the app before removing its data folder.
+`%LOCALAPPDATA%\Rusty\MouseFunny.WinUI` contains a session lock, app appearance preferences and, when you save looks, `looks.json`. Looks store names and style controls only. Sessions and pointer paths are never saved. If a looks file cannot be read, the app protects it from overwriting; back it up and repair or move it, then retry in Look book. Close the app before removing its data folder.
 
 ## Worksets and offline guide
 
@@ -53,22 +58,27 @@ Press **Ctrl+Alt+J** again to pick up at the next step. A step changes the view;
 it never automatically runs a command. Up to 24 worksets are stored locally in
 `worksets.txt` alongside appearance settings.
 
-## WinUI 3 preview
+## WinUI 3 and local builds
 
-The optional WinUI 3 interface uses a local Rust engine. It stores its own settings
-and Worksets under `%LOCALAPPDATA%\Rusty\MouseFunny.WinUI`. The release downloads
-still use the original interface; some features and shortcuts differ.
+The Windows downloads use WinUI 3 and a local Rust engine. Settings and
+Worksets live in `%LOCALAPPDATA%\Rusty\MouseFunny.WinUI`, separate from the classic app.
 
-From the repository root, with the .NET 10 SDK, Windows App Runtime 2, stable Rust
+For a framework-dependent build, use the .NET 10 SDK, Windows App Runtime 2, stable Rust
 for MSVC, Visual C++ tools and the Windows SDK:
 
 ```powershell
-dotnet build .\winui\RustyMouseFunny.csproj -c Release -r win-x64
+dotnet build .\winui\RustyMouseFunny.csproj -c Release -r win-x64 -p:Platform=x64
 cargo test --locked --release --manifest-path .\winui\engine\Cargo.toml
 ```
 
-Open `RustyMouseFunny.exe` in the build output. Keep `rusty-mousefunny-engine.exe` and
+Open `MouseFunny.exe` in the build output. Keep `rusty-mousefunny-engine.exe` and
 the other output files beside it. Press **Ctrl+Alt+J** for Worksets and help.
+
+For a self-contained build, run `.\release.ps1` from the repository root.
+It checks the Rust engine, publishes the WinUI project and verifies the ZIP
+under `dist`. The root Cargo project also contains the classic interface.
+GitHub Actions builds x64 and ARM64, checks the installers against the ZIPs,
+and publishes both formats and checksums only for the PR merge at the tip of `main`.
 
 ## Build
 
@@ -81,11 +91,11 @@ cargo test --locked
 .\release.ps1 -Architecture arm64
 ```
 
-The release script checks formatting, tests and Clippy, uses the static CRT and creates a portable ZIP in `dist`. Cross-compiled tests need the target machine to execute. Tests use synthetic movement, an in-memory canvas and transparent pixel buffers. They never start the desktop overlay or reserve a shortcut.
+The release script checks formatting, tests and Clippy, uses the static CRT for the Rust engine and creates a portable ZIP in `dist`. Cross-compiled tests need the target machine to execute. Tests use synthetic movement, an in-memory canvas and transparent pixel buffers. They never start the desktop overlay or reserve a shortcut.
 
 ### Build the Windows installer
 
-From the repository root in PowerShell 7.3 or later, with the .NET 8 SDK or newer:
+From the repository root in PowerShell 7.3 or later, with the .NET 10 SDK:
 
 ```powershell
 .\release.ps1 -Architecture x64
@@ -93,5 +103,5 @@ From the repository root in PowerShell 7.3 or later, with the .NET 8 SDK or newe
 ```
 
 Use `arm64` in both commands for Windows on Arm. The installer script restores WiX 5.0.2
-in a temporary folder and checks the packaged executable against the ZIP before writing
+in a temporary folder and checks every installed file against the ZIP before writing
 the MSI to `dist`.
