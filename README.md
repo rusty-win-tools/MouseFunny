@@ -44,9 +44,16 @@ Open **Desktop · Ctrl+3**, review the effect and select 15, 30, 60 or 120 secon
 
 ## Privacy and storage
 
-The app runs offline. It uses pointer positions from the canvas, or desktop positions only while an overlay is explicitly running. A short, bounded trail exists in memory for rendering. It never hooks input, records clicks, moves the pointer, replaces the system cursor, captures the screen or changes Windows settings.
+Pointer effects run offline. The app uses pointer positions from the canvas, or desktop positions only while an overlay is explicitly running. A short, bounded trail exists in memory for rendering. It never hooks input, records clicks, moves the pointer, replaces the system cursor, captures the screen or changes Windows settings.
 
 `%LOCALAPPDATA%\Rusty\MouseFunny.WinUI` contains a session lock, app appearance preferences and, when you save looks, `looks.json`. Looks store names and style controls only. Sessions and pointer paths are never saved. If a looks file cannot be read, the app protects it from overwriting; back it up and repair or move it, then retry in Look book. Close the app before removing its data folder.
+
+## App updates
+
+**App updates > Check for updates** compares this copy with the latest stable release on GitHub.
+Turn on **Check automatically** for daily checks while the app is open and an in-app notice for each new version.
+Checks are optional and off by default. They request only this app's public release address, never upload
+your files or install anything. Check preferences and results are saved locally.
 
 ## Worksets and offline guide
 
